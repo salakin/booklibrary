@@ -75,19 +75,19 @@ export default function BookListScreen({ navigation }) {
     { label: 'সংরক্ষিত', icon: 'bookmark', color: colors.hero, onPress: () => navigation.navigate('Saved') },
     { label: 'শেয়ার', icon: 'share-alt', color: colors.magenta, onPress: shareApp },
   ];
-  // Book names shown as each highlight's source line.
-  const bookTitles = useMemo(() => {
-    const map = {};
-    books.forEach((b) => { map[b.id] = b.title; });
-    return map;
-  }, [books]);
   // The Highlights book exists only to feed the banner, so it's kept out of
-  // the list the user browses. It stays in `books` above for the banner's
-  // source line, and in the backend/admin untouched.
+  // the list the user browses. It stays in the backend/admin untouched.
   const visibleBooks = useMemo(
     () => books.filter((b) => !HIDDEN_BOOK_TITLES.includes(b.title?.trim().toLowerCase())),
     [books],
   );
+  // Book names shown as each highlight's source line. Built from the visible
+  // books only, so a post from the hidden Highlights book shows no label.
+  const bookTitles = useMemo(() => {
+    const map = {};
+    visibleBooks.forEach((b) => { map[b.id] = b.title; });
+    return map;
+  }, [visibleBooks]);
 
   const loadHighlights = useCallback(async () => {
     try {
