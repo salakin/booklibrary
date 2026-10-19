@@ -4,13 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect } from 'react';
 import { View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
-import {
-  useFonts,
-  HindSiliguri_400Regular,
-  HindSiliguri_500Medium,
-  HindSiliguri_600SemiBold,
-  HindSiliguri_700Bold,
-} from '@expo-google-fonts/hind-siliguri';
+import { useFonts, TiroBangla_400Regular } from '@expo-google-fonts/tiro-bangla';
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import BookListScreen from './src/screens/BookListScreen';
 import LatestScreen from './src/screens/LatestScreen';
@@ -18,6 +12,7 @@ import SearchScreen from './src/screens/SearchScreen';
 import SavedScreen from './src/screens/SavedScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import PostDetailScreen from './src/screens/PostDetailScreen';
+import { warmUpServer } from './src/api';
 import { colors, fonts } from './src/theme';
 
 const Stack = createNativeStackNavigator();
@@ -42,12 +37,11 @@ const navigationTheme = {
 };
 
 export default function App() {
-  const [fontsLoaded] = useFonts({
-    HindSiliguri_400Regular,
-    HindSiliguri_500Medium,
-    HindSiliguri_600SemiBold,
-    HindSiliguri_700Bold,
-  });
+  const [fontsLoaded] = useFonts({ TiroBangla_400Regular });
+
+  useEffect(() => {
+    warmUpServer();
+  }, []);
 
   const onLayoutRootView = useCallback(async () => {
     if (fontsLoaded) {
@@ -81,8 +75,9 @@ export default function App() {
           name="BookList"
           component={BookListScreen}
           options={{
-            title: 'BOOKS',
-            headerTitleAlign: 'center',
+            // No title: the green header just carries the back arrow, and the
+            // banner below it says what the screen is.
+            title: '',
             // Same color as the hero banner below it, so the two read as one block.
             headerStyle: { backgroundColor: colors.hero },
             headerTintColor: colors.white,

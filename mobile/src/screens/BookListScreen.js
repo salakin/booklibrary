@@ -27,6 +27,9 @@ import OfflineBanner from '../components/OfflineBanner';
 import QuickActions from '../components/QuickActions';
 import { colors, fonts, radii } from '../theme';
 
+// Book titles (lowercase) kept out of the browsable list.
+const HIDDEN_BOOK_TITLES = ['highlights'];
+
 // How far the shortcut card overlaps the bottom of the hero banner.
 const CARD_OVERLAP = 36;
 
@@ -78,6 +81,13 @@ export default function BookListScreen({ navigation }) {
     books.forEach((b) => { map[b.id] = b.title; });
     return map;
   }, [books]);
+  // The Highlights book exists only to feed the banner, so it's kept out of
+  // the list the user browses. It stays in `books` above for the banner's
+  // source line, and in the backend/admin untouched.
+  const visibleBooks = useMemo(
+    () => books.filter((b) => !HIDDEN_BOOK_TITLES.includes(b.title?.trim().toLowerCase())),
+    [books],
+  );
 
   const loadHighlights = useCallback(async () => {
     try {
@@ -181,8 +191,8 @@ export default function BookListScreen({ navigation }) {
       {isFocused && <StatusBar style="light" />}
       {isOffline && <OfflineBanner />}
       <FlatList
-        contentContainerStyle={books.length === 0 ? styles.emptyContainer : styles.list}
-        data={books}
+        contentContainerStyle={visibleBooks.length === 0 ? styles.emptyContainer : styles.list}
+        data={visibleBooks}
         ListHeaderComponent={
           <>
             {highlights.length > 0 ? (
@@ -198,7 +208,7 @@ export default function BookListScreen({ navigation }) {
             <QuickActions overlap={highlights.length > 0 ? CARD_OVERLAP : 0} actions={quickActions} />
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>সব আইনের বই</Text>
-              <Text style={styles.sectionCount}>{`${toBengaliDigits(books.length)}টি বই`}</Text>
+              <Text style={styles.sectionCount}>{`${toBengaliDigits(visibleBooks.length)}টি বই`}</Text>
             </View>
           </>
         }

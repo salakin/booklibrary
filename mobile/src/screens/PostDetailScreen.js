@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Linking, Platform, ScrollView, Share, StyleSheet, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
+import {
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  ToastAndroid,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { FontAwesome } from '@expo/vector-icons';
 import ScreenBackground from '../components/ScreenBackground';
 import { isPostSaved, toggleSavedPost } from '../saved';
-import { colors, fonts, radii, spacing } from '../theme';
+import { colors, fonts, spacing } from '../theme';
 
 // How long the Copy button shows its "Copied" confirmation state before
 // reverting, in milliseconds.
@@ -115,7 +128,21 @@ export default function PostDetailScreen({ route }) {
   const { post } = route.params;
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState(null); // null = closed
   const copyTimerRef = useRef(null);
+  const moreButtonRef = useRef(null);
+  const { width: screenWidth } = useWindowDimensions();
+
+  // Opens the menu directly under the ⋮ button, right-aligned with it.
+  function openMenu() {
+    moreButtonRef.current?.measureInWindow((x, y, w, h) => {
+      setMenuAnchor({ top: y + h + 6, right: Math.max(8, screenWidth - (x + w)) });
+    });
+  }
+
+  function closeMenu() {
+    setMenuAnchor(null);
+  }
 
   useEffect(() => {
     return () => {
@@ -132,7 +159,11 @@ export default function PostDetailScreen({ route }) {
   }, [post.id]);
 
   async function handleToggleSaved() {
-    setSaved(await toggleSavedPost(post));
+    const nowSaved = await toggleSavedPost(post);
+    setSaved(nowSaved);
+    if (Platform.OS === 'android') {
+      ToastAndroid.show(nowSaved ? 'Saved' : 'Removed from saved', ToastAndroid.SHORT);
+    }
   }
 
   async function handleCopy() {
@@ -187,6 +218,29 @@ export default function PostDetailScreen({ route }) {
     openAppOrCopyFallback(post, 'linkedin://', 'https://www.linkedin.com/feed/', 'LinkedIn');
   }
 
+  // Everything except Copy lives in the ⋮ menu: the post's own actions, a
+  // divider, then the apps to share to.
+  const menuItems = [
+    { label: 'Share…', a11y: 'Share post', icon: 'share-alt', color: colors.magenta, onPress: handleShare },
+    {
+      label: saved ? 'Saved' : 'Save',
+      a11y: saved ? 'Remove from saved posts' : 'Save post',
+      icon: saved ? 'bookmark' : 'bookmark-o',
+      color: colors.hero,
+      onPress: handleToggleSaved,
+    },
+    { separator: true },
+    { label: 'WhatsApp', a11y: 'Share to WhatsApp', icon: 'whatsapp', color: '#25D366', onPress: handleWhatsApp },
+    { label: 'Telegram', a11y: 'Share to Telegram', icon: 'telegram', color: '#26A5E4', onPress: handleTelegram },
+    { label: 'Facebook', a11y: 'Copy post and open Facebook', icon: 'facebook', color: '#1877F2', onPress: handleFacebook },
+    { label: 'LinkedIn', a11y: 'Copy post and open LinkedIn', icon: 'linkedin', color: '#0A66C2', onPress: handleLinkedIn },
+  ];
+
+  function runMenuItem(item) {
+    closeMenu();
+    item.onPress();
+  }
+
   return (
     <ScreenBackground>
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -199,78 +253,62 @@ export default function PostDetailScreen({ route }) {
         />
         <View style={styles.actionRow}>
           <TouchableOpacity
-            style={styles.actionButton}
+            style={styles.copyButton}
             activeOpacity={0.7}
             onPress={handleCopy}
             accessibilityRole="button"
             accessibilityLabel={copied ? 'Copied to clipboard' : 'Copy post text'}
           >
-            <FontAwesome name={copied ? 'check' : 'copy'} size={16} color={copied ? colors.cyan : colors.purple} />
-            <Text style={[styles.actionText, copied && styles.actionTextActive]}>
-              {copied ? 'Copied' : 'Copy'}
-            </Text>
+            <FontAwesome name={copied ? 'check' : 'copy'} size={18} color={copied ? colors.cyan : colors.purple} />
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.actionButton}
+            ref={moreButtonRef}
+            collapsable={false}
+            style={styles.moreButton}
             activeOpacity={0.7}
-            onPress={handleShare}
+            hitSlop={4}
+            onPress={openMenu}
             accessibilityRole="button"
-            accessibilityLabel="Share post"
+            accessibilityLabel="More actions: share and save"
           >
-            <FontAwesome name="share-alt" size={16} color={colors.magenta} />
-            <Text style={styles.actionText}>Share</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.actionButton}
-            activeOpacity={0.7}
-            onPress={handleToggleSaved}
-            accessibilityRole="button"
-            accessibilityLabel={saved ? 'Remove from saved posts' : 'Save post'}
-          >
-            <FontAwesome name={saved ? 'bookmark' : 'bookmark-o'} size={16} color={colors.hero} />
-            <Text style={styles.actionText}>{saved ? 'Saved' : 'Save'}</Text>
+            <FontAwesome name="ellipsis-v" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.shareToLabel}>Share to</Text>
-        <View style={styles.brandRow}>
-          <TouchableOpacity
-            style={styles.brandButton}
-            activeOpacity={0.7}
-            onPress={handleWhatsApp}
-            accessibilityRole="button"
-            accessibilityLabel="Share to WhatsApp"
-          >
-            <FontAwesome name="whatsapp" size={20} color="#25D366" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.brandButton}
-            activeOpacity={0.7}
-            onPress={handleTelegram}
-            accessibilityRole="button"
-            accessibilityLabel="Share to Telegram"
-          >
-            <FontAwesome name="telegram" size={20} color="#26A5E4" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.brandButton}
-            activeOpacity={0.7}
-            onPress={handleFacebook}
-            accessibilityRole="button"
-            accessibilityLabel="Copy post and open Facebook"
-          >
-            <FontAwesome name="facebook" size={20} color="#1877F2" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.brandButton}
-            activeOpacity={0.7}
-            onPress={handleLinkedIn}
-            accessibilityRole="button"
-            accessibilityLabel="Copy post and open LinkedIn"
-          >
-            <FontAwesome name="linkedin" size={20} color="#0A66C2" />
-          </TouchableOpacity>
-        </View>
+        <Modal
+          visible={menuAnchor !== null}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={closeMenu}
+        >
+          {/* Full-screen backdrop: a tap anywhere outside the menu closes it. */}
+          <Pressable style={styles.backdrop} onPress={closeMenu} accessibilityLabel="Close menu">
+            {menuAnchor && (
+              <View style={[styles.menu, { top: menuAnchor.top, right: menuAnchor.right }]}>
+                {menuItems.map((item) =>
+                  item.separator ? (
+                    <View key="separator" style={styles.menuSeparator} />
+                  ) : (
+                    <TouchableOpacity
+                      key={item.label}
+                      style={styles.menuItem}
+                      activeOpacity={0.6}
+                      onPress={() => runMenuItem(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.a11y}
+                    >
+                      <View style={styles.menuIcon}>
+                        <FontAwesome name={item.icon} size={18} color={item.color} />
+                      </View>
+                      <Text style={styles.menuLabel}>{item.label}</Text>
+                    </TouchableOpacity>
+                  )
+                )}
+              </View>
+            )}
+          </Pressable>
+        </Modal>
 
         <View style={styles.divider} />
         <Text style={styles.description} selectable>{post.description}</Text>
@@ -291,41 +329,12 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
-    gap: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
     marginTop: spacing.lg,
   },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.surfaceBorder,
-    backgroundColor: colors.surface,
-    gap: spacing.xs,
-  },
-  actionText: {
-    fontSize: 15,
-    fontFamily: fonts.body,
-    color: colors.textPrimary,
-  },
-  actionTextActive: {
-    color: colors.cyan,
-  },
-  shareToLabel: {
-    fontSize: 13,
-    fontFamily: fonts.bodyMedium,
-    color: colors.textMuted,
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  brandButton: {
+  copyButton: {
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -335,6 +344,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  moreButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.surfaceBorder,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backdrop: { flex: 1, backgroundColor: 'rgba(23, 35, 29, 0.18)' },
+  menu: {
+    position: 'absolute',
+    minWidth: 190,
+    paddingVertical: 6,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.surfaceBorder,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10,
+  },
+  menuItem: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingHorizontal: 14 },
+  menuIcon: { width: 28, alignItems: 'center', marginRight: 12 },
+  menuLabel: { fontSize: 16, fontFamily: fonts.body, color: colors.textPrimary },
+  menuSeparator: { height: 1, backgroundColor: colors.surfaceBorder, marginVertical: 4 },
   divider: { height: 1, backgroundColor: colors.surfaceBorder, marginTop: 16, marginBottom: 16 },
   description: { fontSize: 17, fontFamily: fonts.bodyMedium, lineHeight: 25, color: colors.textPrimary },
 });

@@ -1,8 +1,8 @@
 import { API_BASE_URL } from '../config';
 
 // Server enforces this as the largest page it will hand back in one request
-// (`MAX_PAGE_SIZE` in api/main.py) — the chunk size `fetchBooks`/`fetchPosts`
-// below page through internally to assemble the full list.
+// (`MAX_PAGE_SIZE` in api/main.py) — the chunk size `fetchBooks` below pages
+// through internally to assemble the full list of books.
 const MAX_LIMIT = 100;
 
 function pageQuery(limit, offset) {
@@ -17,17 +17,8 @@ async function fetchBooksPage({ offset = 0 } = {}) {
   return res.json();
 }
 
-async function fetchPostsPage(bookId, search, { offset = 0 } = {}) {
-  const query = search
-    ? `${pageQuery(MAX_LIMIT, offset)}&search=${encodeURIComponent(search)}`
-    : pageQuery(MAX_LIMIT, offset);
-  const res = await fetch(`${API_BASE_URL}/api/books/${bookId}/posts?${query}`);
-  if (!res.ok) throw new Error('Failed to load posts');
-  return res.json();
-}
-
-// The screens no longer page/infinite-scroll — they want every row up
-// front. This walks every server page at the server's max page size and
+// Every book. There are only a handful, so the Books screen wants them all
+// up front; this walks the server's pages at its max page size and
 // concatenates them into one flat array.
 export async function fetchBooks() {
   let offset = 0;
@@ -41,16 +32,16 @@ export async function fetchBooks() {
   return items;
 }
 
-export async function fetchPosts(bookId, search) {
-  let offset = 0;
-  let items = [];
-  for (;;) {
-    const page = await fetchPostsPage(bookId, search, { offset });
-    items = items.concat(page.items);
-    offset += page.items.length;
-    if (!page.has_more || page.items.length === 0) break;
-  }
-  return items;
+// One slice of a book's posts: `limit` posts starting at `offset`, optionally
+// filtered by a search term. Resolves to { items, total, limit, offset,
+// has_more }. The posts screen asks for 10 at a time as the user scrolls.
+export async function fetchPostsChunk(bookId, search, offset = 0, limit = 10) {
+  const query = search
+    ? `${pageQuery(limit, offset)}&search=${encodeURIComponent(search)}`
+    : pageQuery(limit, offset);
+  const res = await fetch(`${API_BASE_URL}/api/books/${bookId}/posts?${query}`);
+  if (!res.ok) throw new Error('Failed to load posts');
+  return res.json();
 }
 
 // Admin-curated highlighted posts for the Books-screen slider. Uses the
@@ -81,4 +72,12 @@ export function fetchLatestPosts(limit = 30) {
 
 export function searchAllPosts(term, limit = 50) {
   return fetchAllPosts(term, limit);
+}
+
+// Render's free plan puts the server to sleep when it's idle, and the first
+// request after that takes ~40s to wake it. Fired as soon as the app opens,
+// so the wake-up overlaps with the Welcome screen instead of starting only
+// when the Books screen asks for data. The response is deliberately ignored.
+export function warmUpServer() {
+  fetch(`${API_BASE_URL}/api/books?limit=1`).catch(() => {});
 }

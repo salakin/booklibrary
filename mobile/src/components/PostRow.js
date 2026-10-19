@@ -1,12 +1,8 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { colors, fonts, radii } from '../theme';
 
-function truncate(text, max = 100) {
-  if (!text) return '';
-  return text.length > max ? `${text.slice(0, max)}…` : text;
-}
-
-// A post in a list: colored initial avatar, title, and a two-line preview.
+// A post in a list: colored initial avatar and the full title (wraps as
+// needed). The description is deliberately not shown here.
 export default function PostRow({ post, index, onPress }) {
   const initial = post.title?.trim()?.charAt(0)?.toUpperCase() || '?';
   const { bg, fg } = colors.avatarPalette[index % colors.avatarPalette.length];
@@ -16,8 +12,7 @@ export default function PostRow({ post, index, onPress }) {
         <Text style={[styles.avatarLabel, { color: fg }]}>{initial}</Text>
       </View>
       <View style={styles.rowText}>
-        <Text style={styles.title} numberOfLines={1}>{post.title}</Text>
-        <Text style={styles.preview} numberOfLines={2}>{truncate(post.description)}</Text>
+        <Text style={styles.title}>{post.title}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -26,6 +21,8 @@ export default function PostRow({ post, index, onPress }) {
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
+    // Centered: with no preview line the text is shorter than the avatar.
+    alignItems: 'center',
     padding: 12,
     marginBottom: 10,
     backgroundColor: colors.surface,
@@ -49,5 +46,4 @@ const styles = StyleSheet.create({
   avatarLabel: { fontFamily: fonts.heading, fontSize: 18 },
   rowText: { flex: 1 },
   title: { fontSize: 16, fontFamily: fonts.body, color: colors.textPrimary },
-  preview: { fontSize: 14, fontFamily: fonts.bodyMedium, color: colors.textMuted, marginTop: 4 },
 });

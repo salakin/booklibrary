@@ -42,8 +42,8 @@ const styles = StyleSheet.create({
   text: {
     color: colors.white,
     fontSize: 16,
-    // A bold family rather than fontWeight: Android falls back to the system
-    // font when a weight is layered on a custom family.
+    // Never fontWeight: Android falls back to the system font when a weight
+    // is layered on a custom family (and Tiro Bangla has only one weight).
     fontFamily: fonts.headingBold,
     textTransform: 'uppercase',
     letterSpacing: 0.5,

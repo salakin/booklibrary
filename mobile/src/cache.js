@@ -1,9 +1,16 @@
-// Minimal last-known-good local cache for offline support. No expiry/TTL —
-// just "whatever we last successfully fetched", overwritten on every
-// successful live fetch. Backed by AsyncStorage (JSON-serialized).
+// Last-known-good local cache for offline support, with a bundled snapshot
+// as the starting point. Each getter returns whatever the app last fetched
+// successfully (AsyncStorage, JSON-serialized, no expiry); if nothing has
+// been fetched yet (first launch after install), it falls back to the
+// snapshot shipped inside the app (src/seed.json), so the first screen has
+// real content immediately instead of a spinner while the server wakes up.
+// The snapshot only matters until the first successful live fetch overwrites
+// the cache. Refresh it before building an APK — see CLAUDE.md.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BOOKS_KEY = 'cache:books';
+const HIGHLIGHTS_KEY = 'cache:highlights';
+const LATEST_KEY = 'cache:latest';
 const postsKey = (bookId) => `cache:posts:${bookId}`;
 
 async function readJSON(key) {
@@ -24,8 +31,37 @@ async function writeJSON(key, value) {
   }
 }
 
+// Parsed on first use rather than at startup, and only if the cache misses.
+let seed;
+function getSeed() {
+  if (seed === undefined) {
+    try {
+      seed = require('./seed.json');
+    } catch {
+      seed = { books: [], posts: [] };
+    }
+  }
+  return seed;
+}
+
+// Same orderings the API uses, so seeded and live lists look the same.
+const byPosition = (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id;
+const newestFirst = (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id;
+
+const seededBooks = () => [...getSeed().books].sort(byPosition);
+const seededPosts = (bookId) => getSeed().posts.filter((p) => p.book_id === bookId).sort(byPosition);
+const seededHighlights = () => getSeed().posts.filter((p) => p.is_highlighted).sort(newestFirst).slice(0, 10);
+const seededLatest = () => [...getSeed().posts].sort(newestFirst).slice(0, 30);
+
+async function cachedOrSeeded(key, fromSeed) {
+  const cached = await readJSON(key);
+  if (cached !== null) return cached;
+  const fallback = fromSeed();
+  return fallback.length > 0 ? fallback : null;
+}
+
 export function getCachedBooks() {
-  return readJSON(BOOKS_KEY);
+  return cachedOrSeeded(BOOKS_KEY, seededBooks);
 }
 
 export function setCachedBooks(books) {
@@ -33,27 +69,23 @@ export function setCachedBooks(books) {
 }
 
 export function getCachedPosts(bookId) {
-  return readJSON(postsKey(bookId));
+  return cachedOrSeeded(postsKey(bookId), () => seededPosts(bookId));
 }
 
 export function setCachedPosts(bookId, posts) {
   return writeJSON(postsKey(bookId), posts);
 }
 
-const HIGHLIGHTS_KEY = 'cache:highlights';
-
 export function getCachedHighlights() {
-  return readJSON(HIGHLIGHTS_KEY);
+  return cachedOrSeeded(HIGHLIGHTS_KEY, seededHighlights);
 }
 
 export function setCachedHighlights(posts) {
   return writeJSON(HIGHLIGHTS_KEY, posts);
 }
 
-const LATEST_KEY = 'cache:latest';
-
 export function getCachedLatest() {
-  return readJSON(LATEST_KEY);
+  return cachedOrSeeded(LATEST_KEY, seededLatest);
 }
 
 export function setCachedLatest(posts) {

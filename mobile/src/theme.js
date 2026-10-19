@@ -1,6 +1,6 @@
 // Shared palette/tokens used across all screens: light lavender canvas, dark
 // text, brand green (#26A572) with green->teal->blue gradient CTAs, and a
-// multi-color light avatar palette. Hind Siliguri throughout (loaded via
+// multi-color light avatar palette. Tiro Bangla throughout (loaded via
 // @expo-google-fonts in App.js).
 
 export const colors = {
@@ -58,14 +58,17 @@ export const colors = {
   white: '#FFFFFF',
 };
 
-// Hind Siliguri covers both Bengali and Latin, so Bengali content and
-// English UI text render in one consistent, readable face.
+// Tiro Bangla covers both Bengali and Latin, so Bengali content and English
+// UI text render in one face. It has a single weight, so every role maps to
+// the same font; hierarchy comes from size and color, never fontWeight
+// (Android would fake-bold it).
+const TIRO = 'TiroBangla_400Regular';
 export const fonts = {
-  heading: 'HindSiliguri_700Bold',
-  headingBold: 'HindSiliguri_700Bold',
-  body: 'HindSiliguri_600SemiBold',
-  bodyMedium: 'HindSiliguri_500Medium',
-  bodyRegular: 'HindSiliguri_400Regular',
+  heading: TIRO,
+  headingBold: TIRO,
+  body: TIRO,
+  bodyMedium: TIRO,
+  bodyRegular: TIRO,
 };
 
 export const spacing = {

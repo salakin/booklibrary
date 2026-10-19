@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import { fetchPosts } from '../api';
+import { fetchPostsChunk } from '../api';
 import { getCachedPosts, setCachedPosts } from '../cache';
 import ScreenBackground from '../components/ScreenBackground';
 import Button from '../components/Button';
@@ -19,11 +19,14 @@ import PostRow from '../components/PostRow';
 import { colors, fonts, radii } from '../theme';
 
 const SEARCH_DEBOUNCE_MS = 400;
+// Posts shown (and fetched) per step: 10 on open, then 10 more each time the
+// user reaches the bottom.
+const CHUNK = 10;
+// The server's largest page; used to catch up in one request below.
+const MAX_REQUEST = 100;
 
-// Same substring predicate used both as the online safety-net filter (in
-// case the API hasn't picked up server-side search yet) and as the entire
-// search implementation while offline, applied to the last-known-good full
-// post list instead of a live server response.
+// Offline search: the same substring match the server does, run against the
+// posts saved on the device.
 function filterPosts(list, term) {
   if (!term) return list;
   const lower = term.toLowerCase();
@@ -34,24 +37,43 @@ function filterPosts(list, term) {
   );
 }
 
+const byPosition = (a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id;
+
+// Fresh copies replace saved ones with the same id; everything else saved is
+// kept, so a partly scrolled book never shrinks the saved copy.
+function mergeById(saved, fresh) {
+  const map = new Map(saved.map((p) => [p.id, p]));
+  fresh.forEach((p) => map.set(p.id, p));
+  return [...map.values()].sort(byPosition);
+}
+
 export default function HomeScreen({ navigation, route }) {
   const { bookId } = route.params;
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [isOffline, setIsOffline] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const hasMounted = useRef(false);
-  // Every unfiltered post pulled for this book so far (loaded on open, or on
-  // refresh/reconnect) — the offline search source of truth. Only ever holds
-  // search-less results, so offline filtering never runs against a stale
-  // search-scoped subset.
-  const loadedPostsRef = useRef([]);
   const debouncedQueryRef = useRef('');
   const isConnectedRef = useRef(true);
+
+  // Everything known on the device for this book (search-less): the saved
+  // copy or the bundled snapshot, topped up by live loads. It is what the
+  // list shows before the server answers, and the offline search source.
+  const savedRef = useRef([]);
+  // 'local': paging through a list already on the device (instant, no
+  // network). 'live': paging through the server, 10 at a time.
+  const modeRef = useRef('local');
+  const localViewRef = useRef([]); // the local list being paged (maybe search-filtered)
+  const shownRef = useRef(0); // rows currently on screen
+  const liveRef = useRef({ items: [], offset: 0, hasMore: false, term: '' });
+  const requestRef = useRef(0); // bumped by every fresh load; stale replies are dropped
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
     debouncedQueryRef.current = debouncedQuery;
@@ -71,39 +93,75 @@ export default function HomeScreen({ navigation, route }) {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Loads every post for `query` (the optional search term) — used on
-  // mount, on every search change, on pull-to-refresh and on reconnect.
-  // Always replaces the list. Only a query-less call touches the cache.
-  const load = useCallback(async (query) => {
+  function show(list) {
+    shownRef.current = list.length;
+    setPosts(list);
+  }
+
+  // Page through a list that is already on the device.
+  function showLocal(view, count) {
+    modeRef.current = 'local';
+    localViewRef.current = view;
+    show(view.slice(0, count));
+  }
+
+  // Keep the saved copy current without ever shrinking it: a finished load
+  // (the server said there's no more) replaces it exactly; a partial one is
+  // merged in.
+  function persist(items, complete) {
+    const next = complete ? items : mergeById(savedRef.current, items);
+    savedRef.current = next;
+    setCachedPosts(bookId, next);
+  }
+
+  // Loads the first chunk for `term` from the server and shows it. Used on
+  // open, on every search change, on pull-to-refresh and on reconnect.
+  // `catchUp`: on open the user may already have scrolled the saved list
+  // while the server was waking up; fetch enough that the live list is at
+  // least as long, so it doesn't shrink under them.
+  const loadFirst = useCallback(async (query, { catchUp = false } = {}) => {
     const term = query || '';
+    const requestId = ++requestRef.current;
 
     if (!isConnectedRef.current) {
-      // Known offline: skip the network call entirely and filter whatever
-      // we already have locally (cache, or a previous live load this
-      // session).
       setIsOffline(true);
-      setPosts(filterPosts(loadedPostsRef.current, term));
-      setError(loadedPostsRef.current.length === 0 ? 'No internet connection and no saved data yet.' : null);
+      showLocal(filterPosts(savedRef.current, term), CHUNK);
+      setError(savedRef.current.length === 0 ? 'No internet connection and no saved data yet.' : null);
       return;
     }
 
+    // While the server is still answering for the first time, preview a
+    // search against what's on the device instead of an unchanged list.
+    if (term && modeRef.current === 'local' && savedRef.current.length > 0) {
+      showLocal(filterPosts(savedRef.current, term), CHUNK);
+    }
+
     try {
-      const all = await fetchPosts(bookId, term || undefined);
-      setPosts(filterPosts(all, term));
+      let page = await fetchPostsChunk(bookId, term, 0, CHUNK);
+      let items = page.items;
+      let offset = page.items.length;
+      let hasMore = page.has_more;
+      while (catchUp && hasMore && items.length < shownRef.current) {
+        const want = Math.min(MAX_REQUEST, Math.ceil((shownRef.current - items.length) / CHUNK) * CHUNK);
+        page = await fetchPostsChunk(bookId, term, offset, want);
+        items = items.concat(page.items);
+        offset += page.items.length;
+        hasMore = page.has_more;
+      }
+      if (requestId !== requestRef.current) return;
+      modeRef.current = 'live';
+      liveRef.current = { items, offset, hasMore, term };
+      show(items);
       setError(null);
       setIsOffline(false);
-      if (!term) {
-        loadedPostsRef.current = all;
-        setCachedPosts(bookId, all);
-      }
+      if (!term) persist(items, !hasMore);
     } catch (err) {
-      // Live fetch failed (offline, timeout, server error, or a connectivity
-      // transition that raced isConnectedRef) — fall back to what we have
-      // locally instead of a hard error, as long as there is something to
-      // show.
+      if (requestId !== requestRef.current) return;
+      // Offline, timed out, or a server error: keep what the device has
+      // instead of a hard error, as long as there is something to show.
       setIsOffline(true);
-      if (loadedPostsRef.current.length > 0) {
-        setPosts(filterPosts(loadedPostsRef.current, term));
+      if (savedRef.current.length > 0) {
+        if (term) showLocal(filterPosts(savedRef.current, term), CHUNK);
         setError(null);
       } else {
         setError(err.message || 'Something went wrong');
@@ -111,17 +169,48 @@ export default function HomeScreen({ navigation, route }) {
     }
   }, [bookId]);
 
+  // The next 10 posts, when the user reaches the bottom of the list.
+  const loadMore = useCallback(async () => {
+    if (loadingMoreRef.current) return;
+
+    if (modeRef.current === 'local') {
+      const view = localViewRef.current;
+      if (shownRef.current < view.length) show(view.slice(0, shownRef.current + CHUNK));
+      return;
+    }
+
+    const live = liveRef.current;
+    if (!live.hasMore) return;
+    const requestId = requestRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await fetchPostsChunk(bookId, live.term, live.offset, CHUNK);
+      if (requestId !== requestRef.current) return;
+      const seen = new Set(live.items.map((p) => p.id));
+      const items = live.items.concat(page.items.filter((p) => !seen.has(p.id)));
+      liveRef.current = { items, offset: live.offset + page.items.length, hasMore: page.has_more, term: live.term };
+      show(items);
+      if (!live.term) persist(items, !page.has_more);
+    } catch {
+      // Keep what's on screen; reaching the bottom again tries again.
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [bookId]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const cached = await getCachedPosts(bookId);
+      const saved = (await getCachedPosts(bookId)) || [];
       if (cancelled) return;
-      if (cached && cached.length > 0) {
-        loadedPostsRef.current = cached;
-        setPosts(cached);
+      savedRef.current = saved;
+      if (saved.length > 0) {
+        showLocal(saved, CHUNK);
         setLoading(false);
       }
-      await load(debouncedQuery);
+      await loadFirst(debouncedQuery, { catchUp: true });
       if (!cancelled) {
         setLoading(false);
         hasMounted.current = true;
@@ -139,7 +228,7 @@ export default function HomeScreen({ navigation, route }) {
     // Skip the initial mount (already handled by the effect above).
     if (!hasMounted.current) return;
     setSearching(true);
-    load(debouncedQuery).finally(() => setSearching(false));
+    loadFirst(debouncedQuery).finally(() => setSearching(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery]);
 
@@ -153,15 +242,15 @@ export default function HomeScreen({ navigation, route }) {
         wasOffline = true;
       } else if (wasOffline) {
         wasOffline = false;
-        load(debouncedQueryRef.current);
+        loadFirst(debouncedQueryRef.current);
       }
     });
     return () => unsubscribe();
-  }, [load]);
+  }, [loadFirst]);
 
   async function onRefresh() {
     setRefreshing(true);
-    await load(debouncedQuery);
+    await loadFirst(debouncedQuery);
     setRefreshing(false);
   }
 
@@ -205,7 +294,7 @@ export default function HomeScreen({ navigation, route }) {
         <View style={styles.center}>
           <Text style={styles.errorText}>Couldn't load posts.</Text>
           <Text style={styles.errorDetail}>{error}</Text>
-          <Button onPress={() => { setLoading(true); load(debouncedQuery).finally(() => setLoading(false)); }}>
+          <Button onPress={() => { setLoading(true); loadFirst(debouncedQuery).finally(() => setLoading(false)); }}>
             Retry
           </Button>
         </View>
@@ -221,6 +310,8 @@ export default function HomeScreen({ navigation, route }) {
         contentContainerStyle={posts.length === 0 ? styles.emptyContainer : styles.list}
         data={posts}
         keyExtractor={(item) => String(item.id)}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.6}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -229,11 +320,14 @@ export default function HomeScreen({ navigation, route }) {
             colors={[colors.accent]}
           />
         }
+        ListFooterComponent={
+          loadingMore ? <ActivityIndicator style={styles.footer} size="small" color={colors.accent} /> : null
+        }
         ListEmptyComponent={
           <View style={styles.center}>
             {isSearchActive ? (
               <>
-                <Text style={styles.emptyText}>No books found for "{debouncedQuery}".</Text>
+                <Text style={styles.emptyText}>No posts found for "{debouncedQuery}".</Text>
                 <Text style={styles.emptyDetail}>Try a different title or keyword.</Text>
               </>
             ) : (
@@ -274,6 +368,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 16, fontFamily: fonts.bodyMedium, color: colors.textPrimary, paddingVertical: 2 },
   clearIcon: { fontSize: 16, color: colors.textMuted, paddingHorizontal: 4 },
   list: { padding: 12 },
+  footer: { paddingVertical: 16 },
   emptyContainer: { flexGrow: 1, justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   errorText: { fontSize: 16, fontFamily: fonts.body, color: colors.danger, marginBottom: 6 },
