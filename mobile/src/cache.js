@@ -9,6 +9,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const BOOKS_KEY = 'cache:books';
+const LISTS_KEY = 'cache:lists';
 const HIGHLIGHTS_KEY = 'cache:highlights';
 const LATEST_KEY = 'cache:latest';
 const postsKey = (bookId) => `cache:posts:${bookId}`;
@@ -66,6 +67,14 @@ export function getCachedBooks() {
 
 export function setCachedBooks(books) {
   return writeJSON(BOOKS_KEY, books);
+}
+
+export function getCachedLists() {
+  return cachedOrSeeded(LISTS_KEY, () => [...(getSeed().lists ?? [])].sort(byPosition));
+}
+
+export function setCachedLists(lists) {
+  return writeJSON(LISTS_KEY, lists);
 }
 
 export function getCachedPosts(bookId) {

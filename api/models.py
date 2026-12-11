@@ -39,3 +39,37 @@ class Post(Base):
     is_highlighted = Column(Boolean, nullable=False, default=False, server_default=expression.false())
 
     book = relationship("Book", back_populates="posts")
+
+
+class BookList(Base):
+    """An admin-named shelf of books (e.g. "দেওয়ানি আইন") shown as its own
+    section on the mobile Books screen. A book can sit in any number of
+    lists; "সব আইনের বই" (all books) is not a row here — clients build it
+    from `GET /api/books` directly.
+    """
+
+    __tablename__ = "book_lists"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    position = Column(Integer, nullable=False, default=0)
+
+    items = relationship(
+        "BookListItem",
+        back_populates="book_list",
+        cascade="all, delete-orphan",
+        order_by="BookListItem.position",
+    )
+
+
+class BookListItem(Base):
+    """Membership of one book in one list, with its order inside that list."""
+
+    __tablename__ = "book_list_items"
+
+    list_id = Column(Integer, ForeignKey("book_lists.id", ondelete="CASCADE"), primary_key=True)
+    book_id = Column(Integer, ForeignKey("books.id", ondelete="CASCADE"), primary_key=True)
+    position = Column(Integer, nullable=False, default=0)
+
+    book_list = relationship("BookList", back_populates="items")

@@ -72,6 +72,25 @@ class ReorderRequest(BaseModel):
     ids: list[int]
 
 
+class BookListCreate(BaseModel):
+    name: str
+
+
+class BookListUpdate(BookListCreate):
+    pass
+
+
+class BookListOut(BaseModel):
+    """A named list of books. `book_ids` is in the list's own display order;
+    clients resolve them against `GET /api/books`, which they load anyway."""
+
+    id: int
+    name: str
+    position: int
+    created_at: datetime
+    book_ids: list[int]
+
+
 ItemT = TypeVar("ItemT")
 
 

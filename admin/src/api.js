@@ -153,3 +153,46 @@ export async function reorderBookPosts(bookId, ids) {
   }
   return res.json()
 }
+
+// --- Book lists ---------------------------------------------------------------
+// Named shelves of books shown as sections on the mobile Books screen. Each
+// list is `{ id, name, position, created_at, book_ids }`, with `book_ids` in
+// the list's own order. A book can be in any number of lists.
+
+async function sendJSON(method, path, body, fallbackError) {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.detail || fallbackError)
+  }
+  return res.status === 204 ? null : res.json()
+}
+
+export function fetchLists() {
+  return sendJSON('GET', '/api/lists', undefined, 'Failed to fetch lists')
+}
+
+export function createList(name) {
+  return sendJSON('POST', '/api/lists', { name }, 'Failed to create list')
+}
+
+export function renameList(id, name) {
+  return sendJSON('PUT', `/api/lists/${id}`, { name }, 'Failed to rename list')
+}
+
+export function deleteList(id) {
+  return sendJSON('DELETE', `/api/lists/${id}`, undefined, 'Failed to delete list')
+}
+
+export function reorderLists(ids) {
+  return sendJSON('PUT', '/api/lists/reorder', { ids }, 'Failed to save the new list order')
+}
+
+// Replaces the list's books with `bookIds`, in that order.
+export function setListBooks(id, bookIds) {
+  return sendJSON('PUT', `/api/lists/${id}/books`, { ids: bookIds }, 'Failed to save the list')
+}

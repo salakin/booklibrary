@@ -77,6 +77,10 @@ Single-page app, no routing. `src/api.js` is the only place that knows the backe
 
 Three-screen stack navigation (`@react-navigation/native-stack`, defined in `App.js`): `WelcomeScreen` (static image/text splash, no header, `navigation.replace('Home')` on its button so it's not in the back stack) → `HomeScreen` → `PostDetailScreen`. `src/api.js` mirrors the admin client but read-only (`fetchPosts`) and imports the base URL from the single `config.js` at the project root — that's the one file to edit when pointing at a different backend. `PostDetailScreen` just renders the full `title`/`author`/`description` of whatever post object was passed via navigation params — no extra fetch on that screen.
 
+### Book lists
+
+Admin-named shelves of books (`book_lists` + `book_list_items` tables, routes under `/api/lists`). A book can be in any number of lists; `PUT /api/lists/{id}/books` replaces a list's books in order. The admin's **Book lists** board (`admin/src/ListsBoard.jsx`) drags books from the all-books column into lists. On mobile, `BookListScreen` shows one section per non-empty list (admin order), then **সব আইনের বই** with every book — that last section is built client-side, not stored as a list. Backups and `seed.json` include lists.
+
 ## Deployment (currently live)
 
 - **Database**: Neon (Postgres free tier). `api/database.py` reads `DATABASE_URL` and falls back to local SQLite if unset — same code either way.

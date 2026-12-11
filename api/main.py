@@ -405,6 +405,11 @@ def delete_book(book_id: int, db: Session = Depends(get_db)):
             ),
         )
 
+    # Explicit rather than relying on the FK's ON DELETE CASCADE: SQLite only
+    # enforces foreign keys when `PRAGMA foreign_keys=ON`, which isn't set.
+    db.query(models.BookListItem).filter(models.BookListItem.book_id == book_id).delete(
+        synchronize_session=False
+    )
     db.delete(db_book)
     db.commit()
     return None
@@ -495,6 +500,113 @@ def reorder_posts(book_id: int, payload: schemas.ReorderRequest, db: Session = D
     db.commit()
 
     return [schemas.PostOut.model_validate(posts_by_id[post_id]) for post_id in ids]
+
+
+# --- Book lists -------------------------------------------------------------
+# Admin-named shelves of books shown as sections on the mobile Books screen.
+# Unpaginated: there are only ever a handful of lists, and each carries just
+# its book ids (clients already hold the full book list to resolve them).
+
+
+def _book_list_out(book_list: models.BookList) -> schemas.BookListOut:
+    return schemas.BookListOut(
+        id=book_list.id,
+        name=book_list.name,
+        position=book_list.position,
+        created_at=book_list.created_at,
+        book_ids=[item.book_id for item in book_list.items],
+    )
+
+
+def _require_book_list(list_id: int, db: Session) -> models.BookList:
+    book_list = db.query(models.BookList).filter(models.BookList.id == list_id).first()
+    if not book_list:
+        raise HTTPException(status_code=404, detail="List not found")
+    return book_list
+
+
+def _clean_list_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="List name must not be empty")
+    return name
+
+
+@app.get("/api/lists", response_model=list[schemas.BookListOut])
+def list_book_lists(db: Session = Depends(get_db)):
+    lists = db.query(models.BookList).order_by(models.BookList.position.asc(), models.BookList.id.asc()).all()
+    return [_book_list_out(book_list) for book_list in lists]
+
+
+@app.post("/api/lists", response_model=schemas.BookListOut, status_code=status.HTTP_201_CREATED)
+def create_book_list(payload: schemas.BookListCreate, db: Session = Depends(get_db)):
+    max_position = db.query(func.max(models.BookList.position)).scalar()
+    book_list = models.BookList(
+        name=_clean_list_name(payload.name),
+        position=0 if max_position is None else max_position + 1,
+    )
+    db.add(book_list)
+    db.commit()
+    db.refresh(book_list)
+    return _book_list_out(book_list)
+
+
+# Above `PUT /api/lists/{list_id}` so "reorder" isn't parsed as a list id.
+@app.put("/api/lists/reorder", response_model=list[schemas.BookListOut])
+def reorder_book_lists(payload: schemas.ReorderRequest, db: Session = Depends(get_db)):
+    """Full reorder: `ids` must be every list id exactly once."""
+    ids = payload.ids
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=400, detail="ids must not contain duplicates")
+    lists_by_id = {book_list.id: book_list for book_list in db.query(models.BookList).all()}
+    if set(ids) != set(lists_by_id):
+        raise HTTPException(status_code=400, detail="ids must include every list exactly once")
+    for position, list_id in enumerate(ids):
+        lists_by_id[list_id].position = position
+    db.commit()
+    return [_book_list_out(lists_by_id[list_id]) for list_id in ids]
+
+
+@app.put("/api/lists/{list_id}", response_model=schemas.BookListOut)
+def rename_book_list(list_id: int, payload: schemas.BookListUpdate, db: Session = Depends(get_db)):
+    book_list = _require_book_list(list_id, db)
+    book_list.name = _clean_list_name(payload.name)
+    db.commit()
+    db.refresh(book_list)
+    return _book_list_out(book_list)
+
+
+@app.put("/api/lists/{list_id}/books", response_model=schemas.BookListOut)
+def set_book_list_books(list_id: int, payload: schemas.ReorderRequest, db: Session = Depends(get_db)):
+    """Replace a list's books with `ids`, in that order. Any subset of books
+    is allowed (unlike the reorder routes), since a list holds only some of
+    them; every id must still be a real book, each at most once."""
+    book_list = _require_book_list(list_id, db)
+
+    ids = payload.ids
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=400, detail="ids must not contain duplicates")
+    existing = {row[0] for row in db.query(models.Book.id).filter(models.Book.id.in_(ids)).all()} if ids else set()
+    unknown = sorted(set(ids) - existing)
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown book id(s): {unknown}")
+
+    book_list.items.clear()
+    db.flush()  # delete old rows before re-inserting the same (list_id, book_id) keys
+    for position, book_id in enumerate(ids):
+        book_list.items.append(models.BookListItem(book_id=book_id, position=position))
+    db.commit()
+    db.refresh(book_list)
+    return _book_list_out(book_list)
+
+
+@app.delete("/api/lists/{list_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_book_list(list_id: int, db: Session = Depends(get_db)):
+    """Deletes the list only; its books stay in সব আইনের বই and other lists."""
+    book_list = _require_book_list(list_id, db)
+    db.delete(book_list)
+    db.commit()
+    return None
 
 
 # Deliberately left unpaginated and unwrapped. This flat, cross-book list

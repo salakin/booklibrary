@@ -1,4 +1,4 @@
-"""Export every book and post from the Law Business API to a JSON file.
+"""Export every book, post and book list from the Law Business API to a JSON file.
 
 Usage: python scripts/backup.py OUTPUT_PATH [--api BASE_URL]
 
@@ -27,6 +27,13 @@ def fetch_json(url):
         try:
             with urllib.request.urlopen(url, timeout=120) as resp:
                 return json.load(resp)
+        except urllib.error.HTTPError as err:
+            # A 404 is a real answer (route not deployed), not a cold start.
+            if err.code == 404 or attempt == ATTEMPTS:
+                raise RuntimeError(f"{url} failed: {err}") from err
+            wait = 10 * attempt
+            print(f"  attempt {attempt} failed ({err}); retrying in {wait}s", file=sys.stderr)
+            time.sleep(wait)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
             if attempt == ATTEMPTS:
                 raise RuntimeError(f"{url} failed after {ATTEMPTS} attempts: {err}") from err
@@ -45,7 +52,18 @@ def fetch_books(api):
         offset += len(page["items"])
 
 
-def validate(books, books_total, posts):
+def fetch_lists(api):
+    # Book lists are newer than the rest of the API; an older deployment
+    # without the route has no lists to back up, so that's not an error.
+    try:
+        return fetch_json(f"{api}/api/lists")
+    except RuntimeError as err:
+        if "404" in str(err):
+            return []
+        raise
+
+
+def validate(books, books_total, posts, lists):
     problems = []
     if not books:
         problems.append("no books returned")
@@ -58,6 +76,10 @@ def validate(books, books_total, posts):
     expected_posts = sum(b.get("post_count", 0) for b in books)
     if len(posts) != expected_posts:
         problems.append(f"fetched {len(posts)} posts but the books report {expected_posts}")
+    for book_list in lists:
+        missing = [bid for bid in book_list["book_ids"] if bid not in book_ids]
+        if missing:
+            problems.append(f"list {book_list['id']} references missing book(s) {missing}")
     return problems
 
 
@@ -70,8 +92,9 @@ def main():
 
     books, books_total = fetch_books(api)
     posts = fetch_json(f"{api}/api/posts")
+    lists = fetch_lists(api)
 
-    problems = validate(books, books_total, posts)
+    problems = validate(books, books_total, posts, lists)
     if problems:
         for p in problems:
             print(f"ERROR: {p}", file=sys.stderr)
@@ -81,14 +104,15 @@ def main():
     backup = {
         "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": api,
-        "counts": {"books": len(books), "posts": len(posts)},
+        "counts": {"books": len(books), "posts": len(posts), "lists": len(lists)},
         "books": sorted(books, key=lambda b: b["id"]),
         "posts": sorted(posts, key=lambda p: p["id"]),
+        "lists": sorted(lists, key=lambda bl: bl["id"]),
     }
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(backup, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    print(f"Backed up {len(books)} books and {len(posts)} posts to {args.output}")
+    print(f"Backed up {len(books)} books, {len(posts)} posts and {len(lists)} lists to {args.output}")
 
 
 if __name__ == "__main__":

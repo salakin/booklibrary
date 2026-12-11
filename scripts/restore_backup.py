@@ -49,13 +49,20 @@ def main():
             db.add(models.Post(id=p["id"], book_id=p["book_id"], title=p["title"],
                                description=p["description"], created_at=parse_dt(p.get("created_at")),
                                position=p.get("position"), is_highlighted=p.get("is_highlighted", False)))
+        # Older backups predate book lists and simply have no "lists" key.
+        for bl in backup.get("lists", []):
+            db.add(models.BookList(id=bl["id"], name=bl["name"], position=bl.get("position", 0),
+                                   created_at=parse_dt(bl.get("created_at"))))
+            db.flush()  # the list row must exist before its items reference it
+            for position, book_id in enumerate(bl["book_ids"]):
+                db.add(models.BookListItem(list_id=bl["id"], book_id=book_id, position=position))
         db.commit()
 
         # Explicit ids bypass Postgres sequences; advance them past the restored
         # rows or the next insert collides with an existing id.
         if engine.dialect.name == "postgresql":
             with engine.begin() as conn:
-                for table in ("books", "posts"):
+                for table in ("books", "posts", "book_lists"):
                     conn.execute(text(
                         f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                         f"COALESCE((SELECT MAX(id) FROM {table}), 1))"
@@ -63,7 +70,8 @@ def main():
     finally:
         db.close()
 
-    print(f"Restored {len(backup['books'])} books and {len(backup['posts'])} posts "
+    print(f"Restored {len(backup['books'])} books, {len(backup['posts'])} posts and "
+          f"{len(backup.get('lists', []))} lists "
           f"(backup taken {backup.get('exported_at', 'unknown')}).")
 
 

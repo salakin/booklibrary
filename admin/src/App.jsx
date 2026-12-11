@@ -27,6 +27,7 @@ import {
   updateBook,
   deleteBook,
 } from './api'
+import ListsBoard from './ListsBoard'
 import './App.css'
 
 function formatDate(iso) {
@@ -400,6 +401,8 @@ function App() {
             </form>
             {bookSaveError && <p className="error">{bookSaveError}</p>}
           </section>
+
+          {!booksLoading && !booksError && <ListsBoard books={books} />}
 
           <section className="panel">
             <h2>Books ({booksTotal})</h2>
