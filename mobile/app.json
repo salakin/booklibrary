@@ -21,7 +21,9 @@
     },
     "plugins": [
       "expo-splash-screen",
-      "./plugins/withShareTargetQueries.js"
+      "./plugins/withShareTargetQueries.js",
+      "expo-status-bar",
+      "expo-font"
     ]
   }
 }

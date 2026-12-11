@@ -32,6 +32,16 @@ export async function fetchBooks() {
   return items;
 }
 
+// Admin-named book lists, shown as sections on the Books screen:
+// [{ id, name, position, book_ids }], already in display order. An older
+// backend without the route (404) simply has no lists.
+export async function fetchLists() {
+  const res = await fetch(`${API_BASE_URL}/api/lists`);
+  if (res.status === 404) return [];
+  if (!res.ok) throw new Error('Failed to load lists');
+  return res.json();
+}
+
 // One slice of a book's posts: `limit` posts starting at `offset`, optionally
 // filtered by a search term. Resolves to { items, total, limit, offset,
 // has_more }. The posts screen asks for 10 at a time as the user scrolls.

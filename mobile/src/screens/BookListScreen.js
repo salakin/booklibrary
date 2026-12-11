@@ -3,8 +3,8 @@ import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import {
   ActivityIndicator,
-  FlatList,
   RefreshControl,
+  SectionList,
   Share,
   StyleSheet,
   Text,
@@ -12,10 +12,12 @@ import {
   View,
 } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import { fetchBooks, fetchHighlights } from '../api';
+import { fetchBooks, fetchHighlights, fetchLists } from '../api';
 import {
   getCachedBooks,
   setCachedBooks,
+  getCachedLists,
+  setCachedLists,
   getCachedHighlights,
   setCachedHighlights,
 } from '../cache';
@@ -68,6 +70,9 @@ export default function BookListScreen({ navigation }) {
   // Admin-highlighted posts for the top slider. Best-effort: failures
   // leave whatever is already there (cached or empty = slider hidden).
   const [highlights, setHighlights] = useState([]);
+  // Admin-made book lists, shown as sections above সব আইনের বই. Best-effort
+  // like highlights: a failed fetch keeps whatever is already shown.
+  const [lists, setLists] = useState([]);
   const isFocused = useIsFocused();
   const quickActions = [
     { label: 'সর্বশেষ', icon: 'clock-o', color: colors.cyan, onPress: () => navigation.navigate('Latest') },
@@ -89,6 +94,23 @@ export default function BookListScreen({ navigation }) {
     return map;
   }, [visibleBooks]);
 
+  const bookIndex = useMemo(() => new Map(visibleBooks.map((b, i) => [b.id, i])), [visibleBooks]);
+
+  // One section per admin-made list (in the admin's order), then every book
+  // under সব আইনের বই. Lists with no visible books are skipped.
+  const sections = useMemo(() => {
+    if (visibleBooks.length === 0) return [];
+    const byId = new Map(visibleBooks.map((b) => [b.id, b]));
+    const listSections = lists
+      .map((list) => ({
+        key: `list-${list.id}`,
+        title: list.name,
+        data: (list.book_ids ?? []).map((id) => byId.get(id)).filter(Boolean),
+      }))
+      .filter((section) => section.data.length > 0);
+    return [...listSections, { key: 'all', title: 'সব আইনের বই', data: visibleBooks }];
+  }, [lists, visibleBooks]);
+
   const loadHighlights = useCallback(async () => {
     try {
       const items = await fetchHighlights(10);
@@ -108,9 +130,13 @@ export default function BookListScreen({ navigation }) {
   // state.
   const load = useCallback(async () => {
     try {
-      const all = await fetchBooks();
+      const [all, freshLists] = await Promise.all([fetchBooks(), fetchLists().catch(() => null)]);
       booksRef.current = all;
       setBooks(all);
+      if (Array.isArray(freshLists)) {
+        setLists(freshLists);
+        setCachedLists(freshLists);
+      }
       setError(null);
       setIsOffline(false);
       setCachedBooks(all);
@@ -126,8 +152,13 @@ export default function BookListScreen({ navigation }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [cached, cachedHighlights] = await Promise.all([getCachedBooks(), getCachedHighlights()]);
+      const [cached, cachedHighlights, cachedLists] = await Promise.all([
+        getCachedBooks(),
+        getCachedHighlights(),
+        getCachedLists(),
+      ]);
       if (cancelled) return;
+      if (Array.isArray(cachedLists)) setLists(cachedLists);
       if (Array.isArray(cachedHighlights) && cachedHighlights.length > 0) setHighlights(cachedHighlights);
       if (cached && cached.length > 0) {
         booksRef.current = cached;
@@ -190,9 +221,16 @@ export default function BookListScreen({ navigation }) {
       {/* Light icons on the colored header, only while this screen is shown. */}
       {isFocused && <StatusBar style="light" />}
       {isOffline && <OfflineBanner />}
-      <FlatList
+      <SectionList
         contentContainerStyle={visibleBooks.length === 0 ? styles.emptyContainer : styles.list}
-        data={visibleBooks}
+        sections={sections}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <Text style={styles.sectionCount}>{`${toBengaliDigits(section.data.length)}টি বই`}</Text>
+          </View>
+        )}
         ListHeaderComponent={
           <>
             {highlights.length > 0 ? (
@@ -206,13 +244,10 @@ export default function BookListScreen({ navigation }) {
               <View style={styles.headerSpacer} />
             )}
             <QuickActions overlap={highlights.length > 0 ? CARD_OVERLAP : 0} actions={quickActions} />
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>সব আইনের বই</Text>
-              <Text style={styles.sectionCount}>{`${toBengaliDigits(visibleBooks.length)}টি বই`}</Text>
-            </View>
           </>
         }
-        keyExtractor={(item) => String(item.id)}
+        // A book can appear in several sections, so its id alone isn't unique.
+        keyExtractor={(item, index) => `${item.id}-${index}`}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -227,12 +262,14 @@ export default function BookListScreen({ navigation }) {
             <Text style={styles.emptyDetail}>Create one from the admin panel to see it here.</Text>
           </View>
         }
-        renderItem={({ item, index }) => (
+        renderItem={({ item }) => (
           <TouchableOpacity
             style={styles.row}
             onPress={() => navigation.navigate('Home', { bookId: item.id, bookTitle: item.title })}
           >
-            <Avatar title={item.title} index={index} />
+            {/* Colour by the book's place in the full list, so the same book
+                looks the same in every section it appears in. */}
+            <Avatar title={item.title} index={bookIndex.get(item.id) ?? 0} />
             <View style={styles.rowText}>
               <Text style={styles.title} numberOfLines={1}>{item.title}</Text>
               {!!item.author && (

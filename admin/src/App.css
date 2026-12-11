@@ -201,3 +201,208 @@ button.highlight-toggle.on {
   background: #fef3c7;
   color: #b45309;
 }
+
+/* --- Book lists board (ListsBoard.jsx) --- */
+.hint {
+  margin: 0 0 1rem;
+  color: #6b7280;
+  font-size: 0.9rem;
+}
+
+.board-new-list {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.board-new-list input {
+  flex: 1;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.board-new-list button {
+  padding: 0.5rem 1.25rem;
+  border: none;
+  border-radius: 4px;
+  background: #2563eb;
+  color: #fff;
+  cursor: pointer;
+}
+
+.board-new-list button:disabled {
+  background: #93b4f0;
+  cursor: not-allowed;
+}
+
+.board {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+}
+
+.board-column {
+  flex: 0 0 15rem;
+  display: flex;
+  flex-direction: column;
+  max-height: 32rem;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.board-column.over {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.board-column-all {
+  background: #f0fdf4;
+}
+
+.board-column-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem 0.6rem 0.5rem;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.board-column-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.board-count {
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.board-column-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.board-column-actions button {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.board-filter {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.board-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem;
+  min-height: 3rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.board-card {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.55rem;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font-size: 0.9rem;
+}
+
+.board-card:hover {
+  border-color: #93b4f0;
+}
+
+.board-card.dragging {
+  opacity: 0.4;
+}
+
+.board-card.overlay {
+  cursor: grabbing;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.15);
+  border-color: #2563eb;
+  width: 14rem;
+}
+
+.board-book-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.board-book-title {
+  overflow-wrap: anywhere;
+}
+
+.board-book-author {
+  color: #6b7280;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.board-badge {
+  flex: none;
+  min-width: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.board-remove {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: #9ca3af;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.board-remove:hover {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.board-empty {
+  padding: 1rem 0.5rem;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  color: #9ca3af;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.board-placeholder {
+  justify-content: center;
+  padding: 1.5rem 1rem;
+  color: #6b7280;
+  font-size: 0.9rem;
+}
